@@ -77,6 +77,39 @@ export auto explicit_conversion_example() -> void {
     std::uint32_t color{0xFFC1AB00};
     fmt::println("\nExplict Conversion Example");
     // If the One-Argument Constructor is explicit, this will not compile
-    // delegation_class::print_pixel(color);
+    delegation_class::print_pixel(color);
     // explicit_constructor::print_pixel(color); // Uncomment to see the difference
+}
+
+export auto assignment_demo() -> void {
+    fmt::println("\nAssignment demo");
+    custom_types_class::Pixel p{0xFFFFFF00, 0, 0}; // Three-Argument Constructor
+    [[maybe_unused]] custom_types_class::Pixel p1{p}; // Copy Constructor
+    custom_types_class::Pixel p2{}; // Default Constructor
+    p2 = p; // Assignment
+    custom_types_class::Pixel p3 = p2; // Copy Constructor
+}
+
+export auto copy_assignment_demo() -> void {
+    fmt::println("\nCopy Assignment Demo");
+    copy_operator_example::Pixel p1{0xFFFF0000, 100, 50};
+    copy_operator_example::Pixel p2{0xFFFF00FF, 499, 31};
+
+    p2 = p1;
+
+    fmt::println("\nPixel 1 color: {:#010x}", p1.get_color());
+    fmt::println("Pixel 1 Position: ({}, {})", p1.get_x(), p1.get_y());
+    fmt::println("Pixel 1 Position (Smart): ({}, {})\n", p1.get_smart_x(), p1.get_smart_y());
+
+    fmt::println("Pixel 2 color: {:#010x}", p2.get_color());
+    fmt::println("Pixel 2 Position: ({}, {})", p2.get_x(), p2.get_y());
+    fmt::println("Pixel 2 Position (Smart): ({}, {})\n", p2.get_smart_x(), p2.get_smart_y());
+}
+
+export auto distinguish_copy_constructor_and_assignment_demo() -> void {
+    fmt::println("\nDistinguishing Between Copy Constructor and Copy Assignment");
+    copy_operator_example::Pixel p3{0xFFAA1C00, 41, 841};
+    copy_operator_example::Pixel p4{p3}; // Copy Constructor
+
+    p4 = p3; // Assignment Operator
 }

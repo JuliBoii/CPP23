@@ -13,6 +13,9 @@ auto main() -> int {
 
     constructor_delegation_example();
     explicit_conversion_example();
+    assignment_demo();
+    copy_assignment_demo();
+    distinguish_copy_constructor_and_assignment_demo();
 
     return 0;
 }

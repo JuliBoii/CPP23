@@ -15,6 +15,13 @@ concept will be the `class` keyword, which we use to set up these custom data ty
         * [Shallow Copy v.s. Deep Copy](#shallow-copy-vs-deep-copy)
         * [Best Practice](#best-practice)
     * [Destructors](#destructors)
+    * [Copy Assignment Operator (`=`)](#copy-assignment-operator-)
+  * [Constructor & Compiler Behavior](#constructor--compiler-behavior)
+    * [No Constructors Defined](#no-constructors-defined)
+    * [Only a Default Constructor Defined](#only-a-default-constructor-defined)
+    * [Only a Copy Constructor](#only-a-copy-constructor)
+    * [Have a Single/Multi-Argument (Non-copy) Constructor](#have-a-singlemulti-argument-non-copy-constructor)
+    * [Have a Default & Single/Multi-Argument Constructor](#have-a-default--singlemulti-argument-constructor)
   * [Constructor Delegation](#constructor-delegation)
     * [How does it work?](#how-does-it-work)
     * [Execution Order & Lifetime](#execution-order--lifetime)
@@ -504,6 +511,309 @@ etc.). Since the compiler cleans up stack-allocated variables automatically.
 However, if we are working with raw pointers, open system files, or work with multithreading. It is essential for a
 custom destructor, since we need to manually deallocate the memory. In order to prevent memory leaks.
 
+### Copy Assignment Operator (`=`)
+
+The copy assignment operator, not to be confused with the copy constructor, is used to copy the **value(s)** from one
+object to another *of the same type*.
+
+It should be noted not to confuse the syntax `=` for a copy assignment and copy constructor, since, both use the `=`
+symbol. The example below gives examples:
+
+```c++
+Pixel p{0xFFFFFF00, 0, 0}; // Three-Argument Constructor
+Pixel p1{p}; // Copy Constructor
+Pixel p2{}; // Default Constructor
+p2 = p; // Assignment
+Pixel p3 = p2; // Copy Constructor
+```
+
+Fortunately, copy construction is easy to distinguish from copy assignment. If a new object is being defined, a
+constructor is being called, not an assignment. If the object already exists and the operator`=` is involved, it is an
+assignment.
+
+Let us apply this to our existing `Pixel` example:
+
+```c++
+...
+    class Pixel {
+        ...
+    
+    public:
+        ...
+        // Copy Assignment Operator
+        Pixel& operator=(const Pixel &other) {
+            if (this == &other) {
+                return *this; // handle self-assignment
+            }
+            
+            // Copy 
+            this->m_color = other.m_color;
+            this->x_position = other.x_position;
+            this->y_position = other.y_position;
+            
+            fmt::println("Pixel copy-assigned");
+            
+            return *this;
+        }
+        ...
+    };
+...
+```
+
+Let us look at the syntax:
+
+```c++
+class-name return-type operator=( parameter-list ) *function-body*
+```
+
+- `return-type`
+  - Could be any type, but `&` is favored in order to allow chaining assignments
+- `operator=`
+  - copy assignment operator
+- `parameter-list`
+  - A parameter list of only one parameter
+    - Typically either:
+      - `class-name`
+      - `class-name&`
+      - `const class-name&`
+      - `volatile class-name&`
+      - `const volatile class-name&`
+    - Could also not have a default argument
+- `function-body`
+  - The function body of the copy assignment operator
+  - Does not have to be included in the class definition
+
+We should now be able to run our previous example and see the outcome:
+
+```c++
+#include <fmt/format.h>
+
+import custom_types;
+
+auto main() -> int {
+    fmt::println("Assignment demo");
+    custom_types_class::Pixel p{0xFFFFFF00, 0, 0}; // Three-Argument Constructor
+    [[maybe_unused]] custom_types_class::Pixel p1{p}; // Copy Constructor
+    custom_types_class::Pixel p2{}; // Default Constructor
+    p2 = p; // Assignment
+    custom_types_class::Pixel p3 = p2; // Copy Constructor
+    
+    return 0;
+}
+```
+
+```terminaloutput
+Assignment demo
+Pixel Created!
+Pixel Copied!
+Pixel copy-assigned
+Pixel Copied!
+~Pixel()
+~Pixel()
+~Pixel()
+~Pixel()
+```
+
+#### Working with Pointers
+
+The previous examples deal with objects that are using stack memory. But what happens if we want our object to use
+heap/dynamic memory as well. Well, this changes how we need to implement our copy assignment operator function.
+
+```c++
+...
+    struct Position {
+        unsigned int x_position{};
+        unsigned int y_position{};
+    };
+
+    class Pixel {
+        uint32_t m_color{0xFF000000};
+        Position* m_pos{nullptr}; // Raw pointer for Position
+        std::unique_ptr<Position> m_smart_pos; // Smart Pointer for Position
+    
+    public:
+        Pixel() = default;
+        Pixel(uint32_t color, unsigned int x, unsigned int y);
+        
+        // Copy constructor for deep copy
+        Pixel(const Pixel& other);
+
+        //Copy assignement operator
+        Pixel& operator=(const Pixel& source) {
+            //Self assignment check
+            if (this == &source) {
+                return *this;
+            }
+
+            //Copy the color
+            m_color = source.m_color;
+
+            //Deep copies
+            if (m_pos != nullptr) {
+                delete m_pos; // Clean the old memory
+            }
+            m_pos = new Position{*source.m_pos};
+
+            //Do the same for the smart pointer
+            m_smart_pos = std::make_unique<Position>(*source.m_smart_pos);
+
+            fmt::println("Pixel copy-assigned (with both raw and smart pointers)");
+
+            return *this;
+        }
+        
+        ~Pixel();
+        
+        // Getters and setters for color
+        uint32_t get_color() const;
+        void set_color(uint32_t color);
+
+        // Getters and setters for raw pointer (m_pos)
+        unsigned int get_x() const;
+        unsigned int get_y() const;
+        void set_x(unsigned int x);
+        void set_y(unsigned int y);
+
+        // Getters and setters for smart pointer (m_smart_pos)
+        unsigned int get_smart_x() const;
+        unsigned int get_smart_y() const;
+        void set_smart_x(unsigned int x);
+        void set_smart_y(unsigned int y);
+    };
+...
+```
+
+Raw and smart pointers each introduce distinct challenges in a copy assignment operator due to resource ownership.
+Resources do not always map cleanly to the simple member-wise copying that C++ performs by default.
+
+For raw pointers, since these types of pointers are just a memory address, relying on the compiler-generated copy
+assignment operator results in a shallow copy. Breaking resource management:
+
+- Double-free Crashes
+  - Two objects end up pointing to the exact same heap allocation
+  - When both objects are destroyed
+    - `delete` is called twice on the same memory address
+    - Resulting in undefined behavior
+- Memory Leaks
+  - Overwriting the destination object's pointer without deleting its old allocation first
+    - Orphans that memory permanently
+- Self-assignment Hazards
+  - In self-assignment, if you delete `this->ptr` before allocating and copying from `other.ptr`
+  - You destroy your own source data before you can copy it
+- Weak Exception Safety
+  - If you delete the old memory first and `new` throws `std::bad_alloc` while allocating the new copy
+    - The object is left holding a dangling pointer in a corrupted state
+
+For smart pointers, despite the automatic cleanup, their specific ownership semantics dictate whether copying is even
+allowed or whether it creates unintended sharing
+
+- `std::unique_ptr` Cannot be copied
+  - Because `std::unique_ptr` enforces exclusive ownership
+    - Its copy constructor and copy assignment operator are explicitly deleted (`=delete`)
+  - Any class containing a `std::unique_ptr` automatically has its compiler generated copy assignment operator deleted
+  - To make the class copyable
+    - One must manually write a custom copy assignment operator that allocates a brand-new object and deep copies the
+      pointed-to value
+- `std::shared_ptr` Causes unintended aliasing
+  - While `std::shared_ptr` works out of the box with the default copy assignment operator
+    - Performing a shallow copy of ownership
+  - If the class requires value semantics
+    - Where modifying a variable (`x`) after assignment (`x = y`), should not affect (`y`)
+    - Default `std::shared_ptr` behavior introduces subtle state bugs unless one manually clones the underlying data
+- Polymorphic slicing (Cloning)
+  - If a raw or smart pointer holds a base-class pointer pointing to a derived object
+    - One cannot simply write a new pointer of the base-class inside the `operator=` function
+    - As it slices off the derived part
+    - One needs to implement a virtual `clone()` method on the hierarchy to copy it properly
+
+To prevent this, a potential option is the "Copy and Swap Idiom". Which we will look at next.
+
+#### Copy-And-Swap Idiom
+
+The copy-and-swap idiom is a C++ design pattern used to implement the assignment operator (`=`) safely and without code
+duplication.
+
+It works by taking the right-hand side object **by value** (which invokes the copy or move constructor to create a
+temporary local copy). Then swapping the internal resource of the current object with that temporary copy, letting the
+temporary object's destructor clean up the old resources when exiting the function.
+
+Thus, if the temporary object does somehow become corrupted, it does not affect the original object.
+
+To properly implement, our class needs three existing pieces:
+
+- copy constructor
+- destructor
+- non-throwing `swap` function
+
+So our assignment operator function is rewritten as such:
+
+```c++
+...
+    Pixel& operator= (const Pixel &other) {
+        Pixel temp(other); // Creates a temporary Object
+        swap(temp); // swap contents
+        return this*;
+    }
+    
+    void swap(Pixel& other) {
+        std::swap(m_color, other.m_color);
+        std::swap(m_pos, other.m_pos);
+        std::swap(m_smart_pos, other.m_smart_pos);
+    }
+...
+```
+
+With the main benefits being:
+
+- Strong Exception Safety
+  - Because the copy happens *before* modifying `this*`
+  - An exception leaves the original object completely intact
+    - Since `swap` only exchanges pointers and primitives, thus cannot `throw`
+- No code duplication
+  - We reuse the constructor for copying and destructor for cleanup
+  - Rather than rewriting allocation and deallocation logic inside the `operator=` function
+- Automatic self-assignment safety
+  - Assigning an object to itself safely copies, swaps, and destroys the copy
+  - Without the need for an explicit check
+- Unified Copy and Move Assign
+
+## Constructor & Compiler Behavior
+
+### No Constructors Defined
+
+If one does not have a constructor in your `class`, the compiler will generate:
+
+- A Default Constructor
+- A Copy Constructor
+  - These will be shallow copies
+
+### Only a Default Constructor Defined
+
+If one has a default constructor defined, the compiler will generate:
+
+- A Copy Constructor
+  - Shallow copies, as well
+
+### Only a Copy Constructor
+
+If one has a copy constructor only, the compiler will:
+
+- Not generate any Constructor
+  - Since we cannot create an object to copy, without something to copy from.
+  - Thus, nothing is created
+
+### Have a Single/Multi-Argument (Non-copy) Constructor
+
+If one has a single or multi-argument constructor defined, the compiler will generate:
+
+- A Copy Constructor
+
+### Have a Default & Single/Multi-Argument Constructor
+
+If we have both a default constructor and a single or multi-argument constructor, the compiler will generate:
+
+- A Copy Constructor
+
 ## Constructor Delegation
 
 Introduced in C++11, this feature allows one constructor to call another constructor within the same class using the
@@ -587,7 +897,7 @@ assignment operator (`=`) for initialization. Adding `explicit` forces one to co
   - Automatic conversions can mask mistakes
     - Such as passing a raw integer or float into a function expecting a specific object type
 - Avoid hidden performance costs
-  - Implicit conversions often create temporary objects in memmory without making it obvious in the code
+  - Implicit conversions often create temporary objects in memory without making it obvious in the code
 - Clarifies code intent
   - Requiring an explicit constructor call makes it obvious to anyone reading the code that a new object is being
     created
@@ -607,7 +917,7 @@ assignment operator (`=`) for initialization. Adding `explicit` forces one to co
     - This enables or disables explicit behavior based on a compile-time constant expression
 
 > In general, one should mark all single-argument constructors as `explicit` by default. Omitting the keyword only when
-> an implicit conversion is genuinely natural and expected (such as c-string -> std::string).
+> an implicit conversion is genuinely natural and expected (such as c-string → std::string).
 
 Example of this below:
 
