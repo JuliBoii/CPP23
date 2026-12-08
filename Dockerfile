@@ -13,7 +13,6 @@ ENV VCPKG_FORCE_SYSTEM_BINARIES=1
 RUN apk update && apk upgrade
 
 # Installing Tools
-# --no-cache rmoves the cache. Ensuring, image size remains at its smallest possible
 RUN apk add --no-cache autoconf \
                         autoconf-archive \
                         automake \
