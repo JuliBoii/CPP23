@@ -1,7 +1,9 @@
 module;
 
 #include <fmt/format.h>
+#include <filesystem>
 #include <memory>
+#include <vector>
 
 export module utilities;
 
@@ -112,4 +114,104 @@ export auto distinguish_copy_constructor_and_assignment_demo() -> void {
     copy_operator_example::Pixel p4{p3}; // Copy Constructor
 
     p4 = p3; // Assignment Operator
+}
+
+export auto pod_type_io_demo() -> void {
+    namespace fs = std::filesystem;
+    fs::path file_path = pod_types::get_path();
+    file_path /= "sample_pod_file.bin";
+
+    pod_types::PODType pod = {34, 3.14159};
+
+    // Write pod object to file
+    if (pod_types::write_pod(file_path, pod)) {
+        fmt::println("\nWrote to file: {}", file_path.string());
+    } else {
+        fmt::println("\nFailed to write to file: {}", file_path.string());
+    }
+
+    pod_types::PODType read_pod;
+    if (pod_types::read_pod(file_path, read_pod)) {
+        fmt::println("\nRead from file: {}", file_path.string());
+        fmt::println("read_pod:\n\tid = {}\n\tvalue = {}", read_pod.id, read_pod.value);
+    } else {
+        fmt::println("\nFailed to read from file: {}", file_path.string());
+    }
+}
+
+export auto vector_pod_io_demo() -> void {
+    fmt::println("\nVector PODType I/O");
+    namespace fs = std::filesystem;
+    fs::path file_path = pod_types::get_path();
+    file_path /= "sample_vec_pod_file.bin";
+
+    std::vector<pod_types::PODType> pod_vec{
+        {.id = 1, .value = 1.1},
+        {.id = 2, .value = 10.5},
+        {.id = 3, .value = 85},
+        {.id = 4, .value = 78456},
+        {.id = 5, .value = 4.96845}
+    };
+
+    // Writing vector to file
+    if (pod_types::vector_pod_write(file_path, pod_vec)) {
+        fmt::println("\nWritten to file: {}", file_path.string());
+    } else {
+        fmt::println("\nFailed to write to file: {}", file_path.string());
+    }
+
+    // Reading file and pushing information to existing vector
+    std::vector<pod_types::PODType> read_pod;
+    if (pod_types::vector_pod_read(file_path, read_pod)) {
+        fmt::println("\nRead from file: {}", file_path.string());
+
+        for (const auto &[pod_id, pod_value]: read_pod) {
+            fmt::println("\tid = {}\n\tvalue = {}", pod_id, pod_value);
+        }
+    } else {
+        fmt::println("\nFailed to read from file: {}", file_path.string());
+    }
+}
+
+export auto non_pod_type_io_demo() -> void {
+    fmt::println("\nNon-POD type I/O:");
+    namespace fs = std::filesystem;
+
+    std::vector<non_pod_types::Person> persons{
+        {.name = "Alice", .age = 40},
+        {.name = "Bob", .age = 61},
+        {.name = "Tanaka", .age = 23},
+        {.name = "Juan", .age = 21}
+    };
+
+    fs::path file_path = pod_types::get_path();
+    file_path /= "sample_non_pod_file.bin";
+
+    non_pod_types::write_persons_to_file(persons, file_path);
+
+    std::vector<non_pod_types::Person> loaded_persons = non_pod_types::read_persons_from_file(file_path);
+
+    fmt::println("Printing loaded People Data:");
+    for (const auto &person: loaded_persons) {
+        fmt::println("\nPerson: {}", person.name);
+        fmt::println("Age: {}", person.age);
+    }
+}
+
+export auto friend_demo() -> void {
+    fmt::println("\nFriend demo:");
+    friend_examples::Pixel p1{0xFF00FF00, 100, 50};
+    friend_examples::Pixel p2{0xFF00FF00, 200, 560};
+
+    friend_examples::Canvas canvas;
+
+    canvas.display_pixel(p1);
+    canvas.display_pixel(p2);
+
+    friend_examples::print_pixel(p1);
+    friend_examples::print_pixel(p2);
+
+    canvas.modify_pixel(p1, 0xFFFFFF00, 0, 731);
+    canvas.display_pixel(p1);
+    friend_examples::print_pixel(p1);
 }

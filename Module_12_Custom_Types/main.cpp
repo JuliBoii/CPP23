@@ -17,5 +17,12 @@ auto main() -> int {
     copy_assignment_demo();
     distinguish_copy_constructor_and_assignment_demo();
 
+    pod_type_io_demo();
+    vector_pod_io_demo();
+
+    non_pod_type_io_demo();
+
+    friend_demo();
+
     return 0;
 }

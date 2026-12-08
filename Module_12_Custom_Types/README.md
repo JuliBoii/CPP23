@@ -16,6 +16,8 @@ concept will be the `class` keyword, which we use to set up these custom data ty
         * [Best Practice](#best-practice)
     * [Destructors](#destructors)
     * [Copy Assignment Operator (`=`)](#copy-assignment-operator-)
+      * [Working with Pointers](#working-with-pointers)
+      * [Copy-And-Swap Idiom](#copy-and-swap-idiom)
   * [Constructor & Compiler Behavior](#constructor--compiler-behavior)
     * [No Constructors Defined](#no-constructors-defined)
     * [Only a Default Constructor Defined](#only-a-default-constructor-defined)
@@ -32,6 +34,10 @@ concept will be the `class` keyword, which we use to set up these custom data ty
   * [Explicit Object Parameters (C++23)](#explicit-object-parameters-c23)
     * [Recursive Lambda's](#recursive-lambdas)
     * [Rules and Restrictions](#rules-and-restrictions)
+  * [Writing and Reading Objects](#writing-and-reading-objects)
+    * [POD and Non-POD Types](#pod-and-non-pod-types)
+      * [Example of I/O for PODs](#example-of-io-for-pods)
+      * [Example I/O for Non-POD Types](#example-io-for-non-pod-types)
 <!-- TOC -->
 <!--@formatter:on-->
 
@@ -776,6 +782,115 @@ With the main benefits being:
   - Assigning an object to itself safely copies, swaps, and destroys the copy
   - Without the need for an explicit check
 - Unified Copy and Move Assign
+  - In Modern C++, passing by value means the compiler uses the copy constructor
+    - When given an `lvalue`
+  - While using the move constructor
+    - When given an `rvalue`
+  - Handling both with one operator
+
+Tradeoffs:
+
+- Extra allocation
+  - Since a constructor is called for the creation of the temporary object
+    - It cannot reuse existing allocations
+  - For performance-critical code
+    - A custom assignment operator that reuses existing allocations, when possible, tend to be faster
+- Custom `swap` requirements
+  - One must define a custom `swap`, rather than calling `std::swap(*this, other)` directly in the `operator=` function
+    - Since `std::swap()` itself relies on assignment operators and would cause infinite recursion
+
+### `friends`
+
+In C++, `friend` is a keyword that grants a specific external function or another class access to a class's `private`
+and `protected` members.
+
+Normally, `private` data is completely hidden from the outside world. But declaring a `friend` inside a class
+selectively loosens encapsulation for trusted functions or classes without exposing those members publicly to the rest
+of one's program.
+
+Let us look at an example using our `Pixel` class:
+
+```c++
+class Pixel {
+        friend class Canvas {
+            public:
+                void modify_pixel(Pixel &p, std::uint32_t new_color, unsigned int new_x, unsigned int new_y) {
+                    // Directly access private members of Pixel
+                    p.m_color = new_color;
+                    p.m_pos_x = new_x;
+                    p.m_pos_y = new_y;
+                }
+        
+                void display_pixel(const Pixel &p) const {
+                    fmt::println("Canvas displaying Pixel:\n\tcolor = 0x{:08X}\n\tposition = ({}, {})",
+                        p.m_color,
+                        p.m_pos_x,
+                        p.m_pos_y);
+                }
+        };
+    
+        friend void print_pixel(const Pixel &p) {
+            fmt::println("Pixel:\n\tcolor = 0x{:08X}\n\tposition = ({}, {})",
+                        p.m_color,
+                        p.m_pos_x,
+                        p.m_pos_y);
+        }
+    
+    public:
+        Pixel (std::uint32_t color, unsigned int x, unsigned int y) : m_color{color}, m_pos_x{x}, m_pos_y{y} {
+            fmt::println("Three-Argument Constructor");
+        }
+    
+    private:
+        std::uint32_t m_color{0xFFFFFF00};
+        unsigned int m_pos_x{};
+        unsigned int m_pos_y{};
+    
+};
+```
+
+In the example above, we have two types of `friend`s:
+
+1. `friend` function
+   - This is not a member function of the class
+     - Yet can directly read and modify the class's internal variables
+   - Can be a standalone global function
+   - Or a member function of a different class
+2. `friend` class
+   - One can declare an entire class as a `friend`
+     - Every member function of the `friend` class automatically gets access to the `private` and `protected` members
+
+#### Important to Remember
+
+- Controlled by the grantor
+  - A class chooses its own friends
+    - External functions or class' cannot declare itself a `friend` of another class
+- Not mutual
+  - If one class is a `friend` to another
+    - The non-`friend` class is not automatically a `friend` class to the `friend` class
+- Not Inherited
+  - If a class is a `friend` to another
+    - Classes that inherit from the `friend` class, are not `friend` to the base class
+- Ignores access specifiers
+  - Does not matter whether one puts a `friend` declaration under the following sections of a class:
+    - `public`
+    - `private`
+    - `protected`
+  - The behavior will be the same, regardless of where the `friend` is declared
+
+#### Common Use Cases
+
+Overusing `friend` can make code harder to maintain by breaking encapsulation. It is still standard practice for some
+tasks:
+
+- Operator overloading
+  - Overloading operators such as `<<` (for `std::cout`)
+  - Or `+` when the left-hand operand is not an object of one's class
+- Tightly Coupled Data Structures
+  - Allowing a container class (such as `LinkedList`) to access the internal pointers of its helper class
+    - Without exposing the pointers to users
+- Unit Testing
+  - Letting test suites inspect or mock private internal states
 
 ## Constructor & Compiler Behavior
 
@@ -1065,3 +1180,187 @@ auto main() -> int {
       - Results in a compiling error
 - Static or Virtual:
   - Functions utilizing an explicit object parameter **cannot** be marked `static` or `virtual`
+
+---
+
+## Writing and Reading Objects
+
+We have previously covered file input/output, but we did not cover/use classes and objects. So, we will now explore how
+to serialize data using custom objects, by either writing or reading to a file.
+
+When writing and reading objects, there is a major concept we need to know beforehand. That being POD and Non-POD Types.
+
+### POD and Non-POD Types
+
+In C++, POD (Plain Old Data) types are raw data structures whose memory layout and lifecycle match C types. Allowing
+them to be safely copied with `std::memcpy` or serialized as raw bytes. Can also be directly written to and read from a
+file using `reinterpret_cast` and `sizeof()`. There is no need for additional memory management.
+
+On the other hand, Non-POD types are objects with C++-specific abstractions—such as custom constructors, destructors,
+or virtual functions—that require compiler-managed initialization and cleanup. They have dynamic memory and require
+explicit serialization and deserialization.
+
+#### Example of I/O for PODs
+
+```c++
+struct PODType {
+    int id;
+    double value;
+};
+
+bool write_pod(const std::filesystem::path &filename, const PODType &pod) {
+    std::ofstream out_file(filename, std::ios::binary);
+    
+    if (!out_file) {
+        return false;
+    }
+    
+    out_file.write(reinterpret_cast<const char*>(&pod), sizeof(PODType));
+    return out_file.good();
+}
+
+bool read_pod(const std::filesystem::path &filename, PODType &pod) {
+    std::ifstream in_file(filename, std::ios::binary);
+    
+    if (!in_file) {
+        return false;
+    }
+    
+    in_file.read(reinterpret_cast<char*>(&pod), sizeof(PODType));
+    return in_file.good();
+}
+```
+
+Ignoring previous details we have already explained, we focus on `write_pod()` and `read_pod()` functions. We look at
+the respective `write` and `read` lines. For `out_file.write()` we are utilizing `reinterpret_cast` to convert our POD
+into bytes, since a `char` type is *a* byte, and `sizeof(PODType)` is obtaining the number of bytes our object takes.
+
+Likewise, the `in_file.read()` is doing the similar work, converting the read information into bytes and accounting for
+the size of `PODType`.
+
+The following is an example:
+
+```c++
+    std::filesystem::path file_path =  R("/tmp/Module_12_Custom_Types/sample_pod_file.bin");
+    pod_types::PODType pod = {34, 3.14159};
+
+    // Write pod object to file
+    if (pod_types::write_pod(file_path, pod)) {
+        fmt::println("Wrote to file: {}", file_path.string());
+    } else {
+        fmt::println("Failed to write to file: {}", file_path.string());
+    }
+
+    pod_types::PODType read_pod;
+    if (pod_types::read_pod(file_path, read_pod)) {
+        fmt::println("\nRead from file: {}", file_path.string());
+        fmt::println("read_pod:\n\tid = {}\n\tvalue = {}", read_pod.id, read_pod.value);
+    } else {
+        fmt::println("\nFailed to read from file: {}", file_path.string());
+    }
+```
+
+This example outputs the following:
+
+```terminaloutput
+Wrote to file: /tmp/Module_12_Custom_Types/sample_pod_file.bin
+
+Read from file: /tmp/Module_12_Custom_Types/sample_pod_file.bin
+read_pod:
+	id = 34
+	value = 3.14159
+```
+
+#### Example I/O for Non-POD Types
+
+For the following example, we are assuming the file has already been open. Thus, we are working with a stream that
+already points to the file on our file system.
+
+```c++
+class Person {
+    public:
+        std::string name;
+        int age;
+    
+        // Serialization function for a single person object
+        void serialization(std::ofstream &ofs) const {
+            std::size_t name_size = name.size();
+            ofs.write(reinterpret_cast<const char*>(&name_size), sizeof(name_size));
+            ofs.write(name.data(), name_size);
+            ofs.write(reinterpret_cast<const char*>(&age), sizeof(age));
+        }
+    
+        void deserialization(std::ifstream &ifs) {
+            std::size_t name_size;
+            
+            ifs.read(reinterpret_cast<char*>(&name_size), sizeof(name_size));
+            
+            name.resize(name_size);
+            
+            // Read the name and age from file and store in the object's member data
+            ifs.read(name.data(), name_size);
+            ifs.read(reinterpret_cast<char*>(&age), sizeof(age));
+        }
+};
+```
+
+Our serialize function is going to take a stream and attempt to write data to it.
+
+- We first need to provide information about the size of our `std::string` data
+  - Thus, when reading from the file, we know how many bytes we need to allocate
+  - To have a properly full object in memory
+- Followed by the actual `std::string` data
+- Then the `int` data
+
+For our deserialization function, we will be:
+
+- Reading the byte size of the `std::string` object that was stored
+  - Saving the size into `name_size`
+- We then resize (allocate) the member data (`name`) to the proper byte size
+  - For the incoming data that will be stored
+- Followed by the reading the data
+  - Then storing the respective information in the proper member data
+
+The following is an example, utilizing the class:
+
+```c++
+// Function to write a vector of person objects to a file
+void write_persons_to_file(const std::vector<Person>& persons, const std::filesystem::path& file_path) {
+    std::ofstream ofs(file_path, std::ios::binary);
+    if (!ofs) {
+        fmt::println("Failed to open file for writing: {}", file_path.string());
+        return;
+    }
+
+    size_t vector_size = persons.size();
+    ofs.write(reinterpret_cast<const char*>(&vector_size), sizeof(vector_size));
+
+    for (const auto& p : persons) {
+        p.serialize(ofs);
+    }
+
+    fmt::println("Serialized {} person(s) to file: {}", vector_size, file_path.string());
+}
+
+
+// Function to read a vector of person objects from a file
+std::vector<Person> read_persons_from_file(const std::filesystem::path& file_path) {
+    std::ifstream ifs(file_path, std::ios::binary);
+    if (!ifs) {
+        fmt::println("Failed to open file for reading: {}", file_path.string());
+        return {};
+    }
+
+    size_t vector_size;
+    ifs.read(reinterpret_cast<char*>(&vector_size), sizeof(vector_size));
+
+    std::vector<Person> persons(vector_size);
+    for (auto& p : persons) {
+        p.deserialize(ifs);
+    }
+
+    fmt::println("Deserialized {} person(s) from file: {}", vector_size, file_path.string());
+    return persons;
+}
+```
+
